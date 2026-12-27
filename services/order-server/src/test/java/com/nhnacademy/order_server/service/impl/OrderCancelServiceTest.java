@@ -7,6 +7,8 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nhnacademy.order_server.adapter.BookClient;
@@ -16,11 +18,15 @@ import com.nhnacademy.order_server.adapter.PaymentClient;
 import com.nhnacademy.order_server.entity.Order;
 import com.nhnacademy.order_server.entity.OrderItem;
 import com.nhnacademy.order_server.entity.enums.DeliveryStatus;
+import com.nhnacademy.order_server.exception.OrderErrorCode;
+import com.nhnacademy.order_server.exception.OrderException;
 import com.nhnacademy.order_server.repository.OrderRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -135,5 +141,26 @@ class OrderCancelServiceTest {
 
         verify(bookClient, never()).restoreStock(anyList(), any());
         verify(orderStatusMutationService, never()).markCanceled(orderId);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = DeliveryStatus.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"PAYMENT_WAITING", "PREPARING", "CANCELED"})
+    @DisplayName("취소할 수 없는 상태의 주문은 외부 호출과 상태 변경 없이 거절한다")
+    void cancel_NotCancelableStatus_IsRejectedBeforeExternalCalls(DeliveryStatus status) {
+        Long orderId = 1L;
+        Order order = Order.builder()
+                .id(orderId).userId(100L).deliveryStatus(status)
+                .orderKey("order-key").paymentKey("pg-key").paymentAmount(10000)
+                .pointDiscount(1000).couponId(20L).build();
+        order.addOrderItem(OrderItem.builder().bookId(10L).quantity(1).build());
+        given(orderRepository.findByIdWithItems(orderId)).willReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> orderCancelService.cancelOrderTransactional(orderId))
+                .isInstanceOf(OrderException.class)
+                .hasMessage(OrderErrorCode.CANNOT_CANCEL_ORDER.getMessage());
+
+        verifyNoInteractions(memberClient, couponClient, paymentClient, bookClient, orderStatusMutationService);
+        assertThat(order.getDeliveryStatus()).isEqualTo(status);
     }
 }
