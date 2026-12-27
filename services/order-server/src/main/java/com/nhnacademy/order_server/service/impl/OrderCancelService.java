@@ -36,6 +36,11 @@ public class OrderCancelService {
             return;
         }
 
+        if (data.deliveryStatus() != DeliveryStatus.PAYMENT_WAITING
+                && data.deliveryStatus() != DeliveryStatus.PREPARING) {
+            throw new OrderException(OrderErrorCode.CANNOT_CANCEL_ORDER);
+        }
+
         cancelPointReservation(data);
         cancelCouponUsage(data);
 
