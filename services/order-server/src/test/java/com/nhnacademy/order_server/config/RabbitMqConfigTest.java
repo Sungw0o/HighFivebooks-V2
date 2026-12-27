@@ -55,6 +55,16 @@ class RabbitMqConfigTest {
         assertRabbitRetryProperties(loadYaml("application-prod.yml"));
     }
 
+    @Test
+    @DisplayName("적립 메시지 발행 확인에 필요한 설정이 local, prod 프로필에 모두 있다")
+    void profilesEnablePublisherConfirms() throws IOException {
+        for (String file : new String[]{"application-local.yml", "application-prod.yml"}) {
+            PropertySource<?> source = loadYaml(file);
+            assertThat(source.getProperty("spring.rabbitmq.publisher-confirm-type")).isEqualTo("correlated");
+            assertThat(source.getProperty("spring.rabbitmq.publisher-returns")).isEqualTo(true);
+        }
+    }
+
     private void assertRabbitRetryProperties(PropertySource<?> source) {
         assertThat(source.getProperty("spring.rabbitmq.listener.simple.retry.max-attempts"))
                 .isEqualTo("${RABBIT_LISTENER_RETRY_MAX_ATTEMPTS:3}");

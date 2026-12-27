@@ -58,6 +58,10 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:highfive}
     password: ${RABBITMQ_PASSWORD:highfive}
+    connection-timeout: 2s
+    # 적립 메시지를 브로커가 큐에 받았는지 확인한다. (CompensationService)
+    publisher-confirm-type: correlated
+    publisher-returns: true
     listener:
       simple:
         retry:

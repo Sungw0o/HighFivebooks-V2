@@ -14,6 +14,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
+    boolean existsByIdAndDeliveryStatus(Long id, DeliveryStatus deliveryStatus);
+
     // 1. [조회] 회원 주문 목록 (N+1 방지)
     @Query(value = "SELECT o FROM Order o JOIN FETCH o.delivery LEFT JOIN FETCH o.orderReturn " +
             "WHERE o.userId = :userId AND o.deliveryStatus NOT IN (com.nhnacademy.order_server.entity.enums.DeliveryStatus.PAYMENT_WAITING) " +

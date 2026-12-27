@@ -24,7 +24,7 @@ public class OrderCancelScheduler {
         log.info("[Scheduler] payment-waiting order expiration cleanup completed");
     }
 
-    // 한 번에 최대 50건이고 호출마다 연결 1초, 읽기 3초에서 끊기므로 200초 안에 끝난다.
+    // 한 번에 최대 50건이고 호출마다 길어야 5초(발행: 연결 2초, 확인 3초)에서 끊기므로 250초 안에 끝난다.
     @Scheduled(cron = "30 * * * * *")
     @SchedulerLock(name = "order.retryCompensation", lockAtMostFor = "PT5M", lockAtLeastFor = "PT10S")
     public void runCompensationRetry() {

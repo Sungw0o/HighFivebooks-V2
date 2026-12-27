@@ -18,7 +18,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 주문 생성 실패 뒤 되돌려야 할 외부 자원 한 건. 호출 전에 저장해 서버가 죽어도 남는다. */
+/** 주문 DB 커밋과 별개로 끝까지 보내야 하는 외부 호출 한 건(보상, 구매 적립). 호출 전에 저장해 서버가 죽어도 남는다. */
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -27,7 +27,7 @@ import lombok.NoArgsConstructor;
         indexes = @Index(name = "idx_compensation_status_next", columnList = "status, next_attempt_at"))
 public class CompensationTask {
 
-    public enum Type { POINT_CANCEL, STOCK_RELEASE }
+    public enum Type { POINT_CANCEL, STOCK_RELEASE, POINT_EARN }
 
     public enum Status { PENDING, DONE, FAILED }
 
@@ -93,6 +93,15 @@ public class CompensationTask {
         return task;
     }
 
+    public static CompensationTask pointEarn(String orderKey, Long orderId, Long memberId, Long paymentAmount,
+                                             LocalDateTime now) {
+        CompensationTask task = new CompensationTask(orderKey, Type.POINT_EARN, now);
+        task.orderId = orderId;
+        task.memberId = memberId;
+        task.amount = paymentAmount;
+        return task;
+    }
+
     public List<Long> bookIdList() {
         return Arrays.stream(bookIds.split(",")).map(Long::valueOf).toList();
     }
@@ -106,10 +115,11 @@ public class CompensationTask {
     public void fail(String error, LocalDateTime now) {
         attempts++;
         lastError = error == null || error.length() <= 500 ? error : error.substring(0, 500);
-        if (attempts >= MAX_ATTEMPTS) {
+        // 적립 발행은 브로커만 살아나면 성공하므로 포기하지 않고 최대 간격으로 계속 보낸다.
+        if (attempts >= MAX_ATTEMPTS && type != Type.POINT_EARN) {
             status = Status.FAILED;
             return;
         }
-        nextAttemptAt = now.plusMinutes(Math.min(MAX_BACKOFF_MINUTES, 1L << (attempts - 1)));
+        nextAttemptAt = now.plusMinutes(Math.min(MAX_BACKOFF_MINUTES, 1L << Math.min(attempts - 1, 6)));
     }
 }

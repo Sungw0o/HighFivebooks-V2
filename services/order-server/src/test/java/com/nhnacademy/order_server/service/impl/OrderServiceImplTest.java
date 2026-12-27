@@ -26,7 +26,6 @@ import com.nhnacademy.order_server.dto.OrderCalculationData;
 import com.nhnacademy.order_server.dto.message.PaymentSuccessMessage;
 import com.nhnacademy.order_server.dto.request.CouponCalculationRequest;
 import com.nhnacademy.order_server.dto.request.OrderCreateRequest;
-import com.nhnacademy.order_server.dto.request.PointEarnRequest;
 import com.nhnacademy.order_server.dto.request.PointTransactionRequest;
 import com.nhnacademy.order_server.dto.response.CouponCalculationResponse;
 import com.nhnacademy.order_server.dto.response.OrderCreateResponse;
@@ -62,7 +61,6 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
@@ -86,7 +84,6 @@ class OrderServiceImplTest {
     @Mock private MemberClient memberClient;
     @Mock private MemberGradeCacheService memberGradeCacheService;
     @Mock private PaymentClient paymentClient;
-    @Mock private RabbitTemplate rabbitTemplate;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private OrderStatusMutationService orderStatusMutationService;
     @Spy private OrderCreateMetrics orderCreateMetrics = new OrderCreateMetrics(new SimpleMeterRegistry());
@@ -464,18 +461,13 @@ class OrderServiceImplTest {
 
             given(orderRepository.findByDeliveryStatusAndDelivery_ActualCompletionDateBefore(eq(DeliveryStatus.DELIVERY_COMPLETED), any()))
                     .willReturn(List.of(order));
-            PointEarnRequest earnRequest = PointEarnRequest.builder()
-                    .memberId(100L)
-                    .eventType("EARN_ORDER")
-                    .pureAmount(1000)
-                    .orderId(orderId)
-                    .build();
-            given(orderStatusMutationService.markPurchaseConfirmed(orderId)).willReturn(Optional.of(earnRequest));
+            CompensationTask earn = CompensationTask.pointEarn("key", orderId, 100L, 1000L, LocalDateTime.now());
+            given(orderStatusMutationService.markPurchaseConfirmed(orderId)).willReturn(Optional.of(earn));
 
             orderService.autoConfirmPurchase();
 
             verify(orderStatusMutationService).markPurchaseConfirmed(orderId);
-            verify(rabbitTemplate).convertAndSend(eq("point-queue"), any(PointEarnRequest.class));
+            verify(compensationService).attempt(earn);
         }
 
         @Test
@@ -511,16 +503,11 @@ class OrderServiceImplTest {
         @Test
         @DisplayName("성공: 배송 정보가 없어도 확정 가능 (null safety)")
         void success_NoDeliveryInfo() {
-            PointEarnRequest earnRequest = PointEarnRequest.builder()
-                    .memberId(100L)
-                    .eventType("EARN_ORDER")
-                    .pureAmount(1000)
-                    .orderId(1L)
-                    .build();
-            given(orderStatusMutationService.markPurchaseConfirmed(1L)).willReturn(Optional.of(earnRequest));
+            CompensationTask earn = CompensationTask.pointEarn("key", 1L, 100L, 1000L, LocalDateTime.now());
+            given(orderStatusMutationService.markPurchaseConfirmed(1L)).willReturn(Optional.of(earn));
 
             orderService.purchaseConfirm(1L);
-            verify(rabbitTemplate).convertAndSend(eq("point-queue"), eq(earnRequest));
+            verify(compensationService).attempt(earn);
         }
     }
 
