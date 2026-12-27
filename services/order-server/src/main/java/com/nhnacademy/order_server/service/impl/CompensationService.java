@@ -84,8 +84,9 @@ public class CompensationService {
 
     /** 브로커가 메시지를 큐에 받았다고 확인해야 성공이다. 큐가 없으면 확인은 오지만 메시지가 되돌아온다. */
     private void publishPointEarn(CompensationTask task) throws Exception {
-        // 발행이 밀린 사이 반품이 끝났으면 적립을 회수할 기회가 이미 지났으므로 보내지 않는다.
-        if (orderRepository.existsByIdAndDeliveryStatus(task.getOrderId(), DeliveryStatus.RETURN_COMPLETED)) {
+        // 발행이 밀린 사이 취소되거나 반품이 끝났으면 적립을 회수할 기회가 이미 지났으므로 보내지 않는다.
+        if (orderRepository.existsByIdAndDeliveryStatusIn(task.getOrderId(),
+                List.of(DeliveryStatus.CANCELED, DeliveryStatus.RETURN_COMPLETED))) {
             return;
         }
         CorrelationData correlation = new CorrelationData();

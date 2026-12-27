@@ -183,6 +183,17 @@ class PointEarnOutboxTest {
         assertEarnedOnce(orderId);
     }
 
+    @Test
+    @DisplayName("발행 전에 취소된 주문에는 적립 메시지를 보내지 않는다")
+    void skipsCanceledOrder() {
+        Long orderId = newOrder();
+        adminConfirm(orderId);
+        orderStatusMutationService.markCanceled(orderId);
+
+        retryLater();
+        assertThat(delivered).isEmpty();
+    }
+
     private void adminConfirm(Long orderId) {
         OrderStatusUpdateRequest request = new OrderStatusUpdateRequest();
         ReflectionTestUtils.setField(request, "status", "PURCHASE_CONFIRMED");
