@@ -471,6 +471,21 @@ class OrderServiceImplTest {
         }
 
         @Test
+        @DisplayName("autoConfirmPurchase: 한 주문이 실패해도 나머지 주문은 확정한다")
+        void autoConfirmPurchase_continuesAfterFailure() {
+            given(orderRepository.findByDeliveryStatusAndDelivery_ActualCompletionDateBefore(eq(DeliveryStatus.DELIVERY_COMPLETED), any()))
+                    .willReturn(List.of(Order.builder().id(1L).build(), Order.builder().id(2L).build()));
+            given(orderStatusMutationService.markPurchaseConfirmed(1L))
+                    .willThrow(new OrderException(OrderErrorCode.ALREADY_PROCESSED));
+            CompensationTask earn = CompensationTask.pointEarn("key-2", 2L, 100L, 1000L, LocalDateTime.now());
+            given(orderStatusMutationService.markPurchaseConfirmed(2L)).willReturn(Optional.of(earn));
+
+            orderService.autoConfirmPurchase();
+
+            verify(compensationService).attempt(earn);
+        }
+
+        @Test
         @DisplayName("cancelExpiredOrders: 결제 대기 만료 -> 취소")
         void cancelExpiredOrders() {
             Order order = Order.builder().id(1L).userId(100L).deliveryStatus(DeliveryStatus.PAYMENT_WAITING).orderKey("key").build();

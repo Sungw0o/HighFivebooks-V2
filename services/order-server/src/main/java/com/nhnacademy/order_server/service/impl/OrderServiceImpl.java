@@ -219,7 +219,13 @@ public class OrderServiceImpl implements OrderService {
         LocalDateTime threshold = LocalDateTime.now().minusDays(10);
         orderRepository.findByDeliveryStatusAndDelivery_ActualCompletionDateBefore(DeliveryStatus.DELIVERY_COMPLETED,
                         threshold)
-                .forEach(o -> this.purchaseConfirm(o.getId()));
+                .forEach(o -> {
+                    try {
+                        purchaseConfirm(o.getId());
+                    } catch (Exception e) {
+                        log.error("자동 구매 확정 실패 - orderId={}", o.getId(), e);
+                    }
+                });
     }
 
     @Override
