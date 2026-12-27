@@ -1,0 +1,57 @@
+name: Service tests
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [book-server, coupon-server, member-server, order-server, payment-server]
+
+    services:
+      mysql:
+        # image가 빈 문자열이면 컨테이너를 띄우지 않는다. MySQL은 book-server만 쓴다.
+        image: ${{ matrix.service == 'book-server' && 'mysql:8.4' || '' }}
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_DATABASE: race
+          MYSQL_USER: race
+          MYSQL_PASSWORD: race
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    # StockHoldRaceMySqlTest가 읽는 값. 테이블을 지우는 테스트라 DB 이름은 race여야 한다.
+    # 실행이 끝나면 사라지는 테스트 DB 계정이며 secret이 아니다.
+    env:
+      STOCK_RACE_MYSQL_URL: jdbc:mysql://127.0.0.1:3306/race
+      STOCK_RACE_MYSQL_USERNAME: race
+      STOCK_RACE_MYSQL_PASSWORD: race
+
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: services/${{ matrix.service }}/pom.xml
+      # mvnw에 실행 권한이 없어 bash로 부른다.
+      - run: bash ./mvnw -B -ntp test
