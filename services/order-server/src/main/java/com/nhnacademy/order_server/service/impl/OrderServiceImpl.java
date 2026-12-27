@@ -110,6 +110,14 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional(readOnly = true)
+    public void verifyOwner(Long orderId, Long userId) {
+        if (!orderRepository.existsByIdAndUserId(orderId, userId)) {
+            throw new OrderException(OrderErrorCode.ORDER_NOT_FOUND);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public OrderResponse getOrderDetail(Long orderId) {
         return orderRepository.findByIdWithItems(orderId).map(OrderResponse::from)
                 .orElseThrow(() -> new OrderException(OrderErrorCode.ORDER_NOT_FOUND));

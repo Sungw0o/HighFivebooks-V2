@@ -22,11 +22,12 @@ public interface OrderReturnControllerDocs {
     @Operation(summary = "반품 가능 여부 확인", description = "반품 사유를 선택하면 해당 사유에 맞는 기한(10일/30일)과 배송비 차감 여부를 반영하여 가능 여부를 반환합니다. (사유 미입력 시 최대 기한인 30일 기준으로 조회)")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "확인 성공"),
-            @ApiResponse(responseCode = "404", description = "주문을 찾을 수 없음",
+            @ApiResponse(responseCode = "404", description = "주문이 없거나 본인 주문이 아님",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     ResponseEntity<OrderReturnCheckResponse> checkReturnEligibility(
             @Parameter(description = "주문 번호") @PathVariable Long orderId,
+            @Parameter(description = "회원 ID (Header)") Long userId,
             @Parameter(description = "반품 사유 (선택 입력)") @RequestParam(required = false) ReturnReason returnReason);
 
     @Operation(summary = "반품 신청", description = "배송 완료된 주문에 대해 반품을 접수합니다.")
@@ -34,10 +35,11 @@ public interface OrderReturnControllerDocs {
             @ApiResponse(responseCode = "200", description = "반품 접수 성공"),
             @ApiResponse(responseCode = "400", description = "반품 불가 (기한 만료, 이미 접수됨 등)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "404", description = "주문을 찾을 수 없음",
+            @ApiResponse(responseCode = "404", description = "주문이 없거나 본인 주문이 아님",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     ResponseEntity<Void> requestReturn(
             @Parameter(description = "주문 번호") @PathVariable Long orderId,
+            @Parameter(description = "회원 ID (Header)") Long userId,
             @RequestBody OrderReturnRequest request);
 }

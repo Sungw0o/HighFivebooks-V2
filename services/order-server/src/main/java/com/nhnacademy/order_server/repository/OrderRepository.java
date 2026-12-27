@@ -15,6 +15,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
+    boolean existsByIdAndUserId(Long id, Long userId);
+
     boolean existsByIdAndDeliveryStatusIn(Long id, Collection<DeliveryStatus> deliveryStatuses);
 
     // 1. [조회] 회원 주문 목록 (N+1 방지)

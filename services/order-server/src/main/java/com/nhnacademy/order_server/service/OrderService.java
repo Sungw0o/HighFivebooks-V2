@@ -23,6 +23,9 @@ public interface OrderService {
 
     Page<OrderResponse> getMyOrdersLast3Months(Long userId, Pageable pageable);
 
+    /** 이 회원의 주문이 아니면 없는 주문과 똑같이 거절한다. 비회원 주문도 거절한다. */
+    void verifyOwner(Long orderId, Long userId);
+
     OrderResponse getOrderDetail(Long orderId);
 
     GuestOrderDetailResponse getGuestOrder(Long orderId, String password);
