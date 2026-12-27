@@ -8,6 +8,7 @@ import com.nhnacademy.order_server.exception.OrderException;
 import com.nhnacademy.order_server.repository.CompensationTaskRepository;
 import com.nhnacademy.order_server.repository.OrderRepository;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +24,7 @@ public class OrderStatusMutationService {
 
     @Transactional
     public void markPaymentSuccess(Long orderId, String paymentKey, Integer expectedPaymentAmount) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new OrderException(OrderErrorCode.ORDER_NOT_FOUND));
 
         if (order.getDeliveryStatus() != DeliveryStatus.PAYMENT_WAITING) {
@@ -38,23 +39,47 @@ public class OrderStatusMutationService {
         order.setPaymentKey(paymentKey);
     }
 
+    /**
+     * 외부 환불을 부르기 전에 취소 처리 중으로 표시한다. 이후 배송 시작과 구매 확정은 거절된다.
+     *
+     * @return 이미 취소가 끝난 주문이면 false
+     */
+    @Transactional
+    public boolean beginCancel(Long orderId, DeliveryStatus expectedStatus) {
+        if (orderRepository.markCancelInProgress(orderId, expectedStatus) == 1) {
+            return true;
+        }
+        if (orderRepository.existsByIdAndDeliveryStatusIn(orderId, List.of(DeliveryStatus.CANCELED))) {
+            return false;
+        }
+        throw new OrderException(OrderErrorCode.CANNOT_CANCEL_ORDER);
+    }
+
+    /**
+     * 취소가 실패했을 때 부른다. 결제 전 주문만 표시를 지운다.
+     * 결제한 주문은 환불이 이미 됐을 수 있어, 다시 취소해 끝낼 때까지 배송을 막아 둔다.
+     */
+    @Transactional
+    public void cancelFailed(Long orderId) {
+        orderRepository.clearUnpaidCancelInProgress(orderId);
+    }
+
     @Transactional
     public void markCanceled(Long orderId) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new OrderException(OrderErrorCode.ORDER_NOT_FOUND));
-
-        if (order.getDeliveryStatus() == DeliveryStatus.CANCELED) {
-            return;
+        if (orderRepository.markCanceled(orderId) == 0) {
+            throw new OrderException(OrderErrorCode.ORDER_NOT_FOUND);
         }
-
-        order.updateStatus(DeliveryStatus.CANCELED);
     }
 
     /** 상태 변경과 보낼 적립 작업을 한 트랜잭션에 저장한다. 발행은 커밋 뒤 호출한 쪽이 한다. */
     @Transactional
     public Optional<CompensationTask> markPurchaseConfirmed(Long orderId) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new OrderException(OrderErrorCode.ORDER_NOT_FOUND));
+
+        if (order.isCancelInProgress()) {
+            throw new OrderException(OrderErrorCode.CANCEL_IN_PROGRESS);
+        }
 
         if (order.getDeliveryStatus() == DeliveryStatus.PURCHASE_CONFIRMED ||
                 order.getDeliveryStatus() == DeliveryStatus.CANCELED ||

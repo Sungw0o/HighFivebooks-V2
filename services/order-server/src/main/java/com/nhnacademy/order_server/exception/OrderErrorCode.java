@@ -35,6 +35,8 @@ public enum OrderErrorCode {
 
     ALREADY_PROCESSED(HttpStatus.CONFLICT, "이미 처리가 완료된 주문입니다."),
 
+    CANCEL_IN_PROGRESS(HttpStatus.CONFLICT, "취소를 처리하고 있는 주문이라 상태를 변경할 수 없습니다."),
+
     COUPON_SERVICE_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "쿠폰 서비스 연동 중 오류가 발생했습니다."),
     MEMBER_SERVICE_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "회원 서비스 연동 중 오류가 발생했습니다."),
     EXTERNAL_SERVICE_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "외부 서비스 연동 중 오류가 발생했습니다."),

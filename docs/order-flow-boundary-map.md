@@ -121,17 +121,19 @@ RabbitMQ payment-success-queue
 POST /api/orders/{orderId}/cancel
   -> OrderCancelService.cancelOrderTransactional
      1. 주문과 주문 상품 조회
-     2. 상태별 외부 보상 호출
+     2. OrderStatusMutationService.beginCancel: 상태가 그대로일 때만 취소 처리 중(pending_ops)으로 표시
+     3. 상태별 외부 보상 호출
         - point cancel/refund
         - coupon cancel
         - payment cancel
         - stock restore/release
-     3. OrderStatusMutationService.markCanceled
+     4. OrderStatusMutationService.markCanceled
 ```
 
 리팩토링 결과:
 
 - 외부 보상 호출을 긴 DB 트랜잭션 안에 묶지 않는다.
+- 취소 처리 중인 주문은 배송 시작과 구매 확정을 거절한다. 결제한 주문의 취소가 실패하면 다시 취소해 끝낼 때까지 표시가 남는다.
 - 상태 변경은 전담 mutation service에서 처리한다.
 
 ## 6. 자동 배치 흐름

@@ -493,6 +493,7 @@ class OrderServiceImplTest {
 
             given(orderRepository.findPaymentWaitingOrdersBeforeWithItems(any()))
                     .willReturn(List.of(order));
+            given(orderStatusMutationService.beginCancel(1L, DeliveryStatus.PAYMENT_WAITING)).willReturn(true);
 
             orderService.cancelExpiredOrders();
 

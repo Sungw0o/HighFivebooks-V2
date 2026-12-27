@@ -125,7 +125,7 @@ class AdminOrderServiceImplTest {
             ReflectionTestUtils.setField(req, "status", "DELIVERING");
             ReflectionTestUtils.setField(req, "trackingNumber", "12345");
 
-            given(orderRepository.findById(1L)).willReturn(Optional.of(order));
+            given(orderRepository.findByIdForUpdate(1L)).willReturn(Optional.of(order));
 
             adminOrderService.updateOrderStatus(1L, req);
 
@@ -140,7 +140,7 @@ class AdminOrderServiceImplTest {
             ReflectionTestUtils.setField(req, "status", "DELIVERING");
             ReflectionTestUtils.setField(req, "trackingNumber", ""); // 빈 송장번호
 
-            given(orderRepository.findById(1L)).willReturn(Optional.of(order));
+            given(orderRepository.findByIdForUpdate(1L)).willReturn(Optional.of(order));
 
             assertThatThrownBy(() -> adminOrderService.updateOrderStatus(1L, req))
                     .isInstanceOf(OrderException.class);
@@ -153,7 +153,7 @@ class AdminOrderServiceImplTest {
             OrderStatusUpdateRequest req = new OrderStatusUpdateRequest();
             ReflectionTestUtils.setField(req, "status", "PURCHASE_CONFIRMED");
 
-            given(orderRepository.findById(1L)).willReturn(Optional.of(order));
+            given(orderRepository.findByIdForUpdate(1L)).willReturn(Optional.of(order));
 
             adminOrderService.updateOrderStatus(1L, req);
 
@@ -168,7 +168,7 @@ class AdminOrderServiceImplTest {
             OrderStatusUpdateRequest req = new OrderStatusUpdateRequest();
             ReflectionTestUtils.setField(req, "status", "PURCHASE_CONFIRMED");
 
-            given(orderRepository.findById(1L)).willReturn(Optional.of(order));
+            given(orderRepository.findByIdForUpdate(1L)).willReturn(Optional.of(order));
 
             assertThatThrownBy(() -> adminOrderService.updateOrderStatus(1L, req))
                     .isInstanceOf(OrderException.class)

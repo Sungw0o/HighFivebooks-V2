@@ -58,6 +58,7 @@ class OrderCancelServiceTest {
         order.addOrderItem(OrderItem.builder().bookId(10L).quantity(1).build());
 
         given(orderRepository.findByIdWithItems(orderId)).willReturn(Optional.of(order));
+        given(orderStatusMutationService.beginCancel(eq(orderId), any())).willReturn(true);
 
         orderCancelService.cancelOrderTransactional(orderId);
 
@@ -79,6 +80,7 @@ class OrderCancelServiceTest {
         order.addOrderItem(OrderItem.builder().bookId(10L).quantity(1).build());
 
         given(orderRepository.findByIdWithItems(orderId)).willReturn(Optional.of(order));
+        given(orderStatusMutationService.beginCancel(eq(orderId), any())).willReturn(true);
 
         orderCancelService.cancelOrderTransactional(orderId);
 
@@ -97,6 +99,7 @@ class OrderCancelServiceTest {
         Order canceled = Order.builder().id(orderId).deliveryStatus(DeliveryStatus.CANCELED).build();
         given(orderRepository.findByIdWithItems(orderId))
                 .willReturn(Optional.of(waiting), Optional.of(canceled));
+        given(orderStatusMutationService.beginCancel(eq(orderId), any())).willReturn(true);
 
         orderCancelService.cancelOrderTransactional(orderId);
         orderCancelService.cancelOrderTransactional(orderId);
@@ -114,6 +117,7 @@ class OrderCancelServiceTest {
                 .orderKey("order-key").pointDiscount(1000).couponId(20L).build();
         order.addOrderItem(OrderItem.builder().bookId(10L).quantity(1).build());
         given(orderRepository.findByIdWithItems(orderId)).willReturn(Optional.of(order));
+        given(orderStatusMutationService.beginCancel(eq(orderId), any())).willReturn(true);
         willThrow(new RuntimeException("member cancel failed")).given(memberClient).cancelPoint(any());
 
         assertThatThrownBy(() -> orderCancelService.cancelOrderTransactional(orderId))
@@ -133,6 +137,7 @@ class OrderCancelServiceTest {
                 .paymentKey("pg-key").paymentAmount(10000).build();
         order.addOrderItem(OrderItem.builder().bookId(10L).quantity(1).build());
         given(orderRepository.findByIdWithItems(orderId)).willReturn(Optional.of(order));
+        given(orderStatusMutationService.beginCancel(eq(orderId), any())).willReturn(true);
         willThrow(new RuntimeException("Read timed out"))
                 .given(paymentClient).cancelPayment(eq("pg-key"), any());
 

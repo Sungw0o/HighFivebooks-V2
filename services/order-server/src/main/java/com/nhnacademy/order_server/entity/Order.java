@@ -111,6 +111,11 @@ public class Order {
         this.deliveryStatus = deliveryStatus;
     }
 
+    /** 환불을 시작했지만 아직 끝나지 않은 주문. 배송 시작이나 구매 확정을 하면 안 된다. */
+    public boolean isCancelInProgress() {
+        return pendingOperations != null;
+    }
+
     public void setPendingOperations(List<String> failedOps) {
         if (failedOps == null || failedOps.isEmpty()) {
             this.pendingOperations = null;
