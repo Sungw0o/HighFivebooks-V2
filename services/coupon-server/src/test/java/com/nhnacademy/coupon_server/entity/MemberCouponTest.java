@@ -82,7 +82,7 @@ class MemberCouponTest {
                 .orderId(12345L)               // 주문 번호 존재
                 .build();
 
-        memberCoupon.cancel();
+        memberCoupon.cancel(12345L);
 
         Assertions.assertEquals(Status.ISSUED, memberCoupon.getStatus(), "상태가 ISSUED로 변경되어야 합니다.");
         Assertions.assertNull(memberCoupon.getUsedAt(), "사용 일시가 null로 초기화되어야 합니다.");
@@ -90,13 +90,39 @@ class MemberCouponTest {
     }
 
     @Test
-    @DisplayName("쿠폰 사용 취소 실패 - USED 상태가 아닐 때 예외 발생")
-    void cancel_Fail_NotUsed() {
-        MemberCoupon memberCoupon = MemberCoupon.builder()
-                .status(Status.ISSUED) // 사용된 상태가 아님 (ISSUED or EXPIRED)
-                .build();
+    @DisplayName("쿠폰 사용 취소 - 사용하지 않은 쿠폰이면 상태를 바꾸지 않고 끝낸다")
+    void cancel_NotUsed_DoesNothing() {
+        for (Status status : new Status[]{Status.ISSUED, Status.EXPIRED}) {
+            MemberCoupon memberCoupon = MemberCoupon.builder().status(status).build();
 
-        IllegalStateException exception = Assertions.assertThrows(IllegalStateException.class, memberCoupon::cancel);
-        Assertions.assertEquals("사용된 상태의 쿠폰만 취소할 수 있습니다.", exception.getMessage());
+            memberCoupon.cancel(12345L);
+
+            Assertions.assertEquals(status, memberCoupon.getStatus());
+        }
+    }
+
+    @Test
+    @DisplayName("쿠폰 사용 취소 실패 - 다른 주문이 사용한 쿠폰은 되돌리지 않는다")
+    void cancel_Fail_UsedByOtherOrder() {
+        MemberCoupon memberCoupon = MemberCoupon.builder().status(Status.USED).orderId(1L).build();
+
+        assertThatThrownBy(() -> memberCoupon.cancel(2L)).isInstanceOf(IllegalStateException.class);
+
+        Assertions.assertEquals(Status.USED, memberCoupon.getStatus());
+        Assertions.assertEquals(1L, memberCoupon.getOrderId());
+    }
+
+    @Test
+    @DisplayName("쿠폰 사용 - 같은 주문의 재요청은 유효 기간이 지났어도 성공하고, 다른 주문은 거절한다")
+    void use_SameOrderIsIdempotent() {
+        LocalDateTime usedAt = LocalDateTime.now().minusDays(1);
+        MemberCoupon memberCoupon = MemberCoupon.builder().status(Status.USED).orderId(1L).usedAt(usedAt)
+                .expiredAt(LocalDateTime.now().minusSeconds(1)).build();
+
+        memberCoupon.use(1L);
+
+        Assertions.assertEquals(usedAt, memberCoupon.getUsedAt());
+        assertThatThrownBy(() -> memberCoupon.use(2L)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertEquals(1L, memberCoupon.getOrderId());
     }
 }

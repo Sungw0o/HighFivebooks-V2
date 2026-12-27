@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Entity
 @Table(name = "member_coupon",
@@ -46,15 +47,23 @@ public class MemberCoupon {
     private Long orderId;
 
     public void use(Long orderId) {
+        // 재고 확정 실패 등으로 같은 주문의 결제 메시지가 다시 처리되면 이미 끝난 것으로 본다.
+        if (this.status == Status.USED && Objects.equals(this.orderId, orderId)) {
+            return;
+        }
         validateUsable();
         this.status = Status.USED;
         this.orderId = orderId;
         this.usedAt = LocalDateTime.now();
     }
 
-    public void cancel() {
+    public void cancel(Long orderId) {
+        // 결제 전 취소나 취소 재시도처럼 되돌릴 사용 내역이 없으면 그대로 둔다.
         if (this.status != Status.USED) {
-            throw new IllegalStateException("사용된 상태의 쿠폰만 취소할 수 있습니다.");
+            return;
+        }
+        if (!Objects.equals(this.orderId, orderId)) {
+            throw new IllegalStateException("다른 주문에서 사용한 쿠폰은 취소할 수 없습니다.");
         }
         this.status = Status.ISSUED;
         this.usedAt = null;
