@@ -40,15 +40,17 @@ public class StockServiceImpl implements StockService {
     @Override
     @Transactional
     public void holdStock(Long bookId, Integer quantity, String idempotencyKey) {
-        // 1. 멱등성 검사
+        // 1. 책 행 잠금. REPEATABLE READ에서는 첫 일반 조회가 읽기 시점을 정하므로 다른 조회보다 먼저 잠근다.
+        Book book = bookRepository.findAllByIdForUpdate(List.of(bookId)).stream().findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.BOOK_NOT_FOUND));
+
+        // 2. 멱등성 검사
         if (stockHeldRepository.findByIdempotencyKey(idempotencyKey).isPresent()) {
             log.warn("[멱등 처리] 이미 처리된 재고 선점 요청 Key={}", idempotencyKey);
             return;
         }
 
-        Book book = getBookOrThrow(bookId);
-
-        // 2. 가용 재고 확인 (전체 재고 - 이미 선점된 수량)
+        // 3. 가용 재고 확인 (전체 재고 - 이미 선점된 수량)
         Integer currentHeldQuantity = stockHeldRepository.sumHeldQuantityByBookId(bookId);
         int availableStock = book.getStock() - currentHeldQuantity;
 
@@ -61,7 +63,7 @@ public class StockServiceImpl implements StockService {
         // OrderKey 추출 (예: "UUID-BOOKID"에서 "UUID" 부분)
         String orderKey = idempotencyKey.substring(0, idempotencyKey.indexOf("-"));
 
-        // 3. 재고 선점 (Soft Lock)
+        // 4. 재고 선점 (Soft Lock)
         StockHeld held = StockHeld.builder()
                 .book(book)
                 .quantity(quantity)
@@ -82,8 +84,8 @@ public class StockServiceImpl implements StockService {
                 .map(StockRequest::getBookId)
                 .toList();
 
-        // 1. 책 정보 및 현재 선점 수량 조회
-        Map<Long, Book> bookMap = bookRepository.findAllById(bookIds).stream()
+        // 1. 책 행을 ID 순서로 잠근 뒤 현재 선점 수량 조회 (잠금이 트랜잭션의 첫 조회여야 한다)
+        Map<Long, Book> bookMap = bookRepository.findAllByIdForUpdate(bookIds).stream()
                 .collect(Collectors.toMap(Book::getId, Function.identity()));
 
         if (bookMap.size() != bookIds.size()) {
@@ -145,6 +147,9 @@ public class StockServiceImpl implements StockService {
     @Override
     @Transactional
     public void confirmStockDeduction(String orderKey, List<Long> bookIds) {
+        // 선점과 같은 순서로 먼저 잠가 교착과 재고 갱신 유실을 막는다.
+        bookRepository.findAllByIdForUpdate(bookIds);
+
         // 멱등성 검사 (이미 처리된 주문인지)
         String idempotencyKey = "CONFIRM-" + orderKey; // Confirm용 키 생성
         if (idempotencyRepository.existsByIdempotencyKey(idempotencyKey)) {
@@ -183,12 +188,15 @@ public class StockServiceImpl implements StockService {
     @Transactional
     public void restoreStock(List<StockRequest> requests, String idempotencyKey) {
         // 주문 취소/반품 시 재고 복구
+        if (requests == null || requests.isEmpty()) return;
+
+        // 선점과 같은 순서로 먼저 잠가 교착과 재고 갱신 유실을 막는다.
+        bookRepository.findAllByIdForUpdate(requests.stream().map(StockRequest::getBookId).toList());
+
         if (idempotencyRepository.existsByIdempotencyKey(idempotencyKey)) {
             log.warn("[멱등 처리] 이미 재고 복구 처리됨 Key={}", idempotencyKey);
             return;
         }
-
-        if (requests == null || requests.isEmpty()) return;
 
         for (StockRequest request : requests) {
             Book book = getBookOrThrow(request.getBookId());
