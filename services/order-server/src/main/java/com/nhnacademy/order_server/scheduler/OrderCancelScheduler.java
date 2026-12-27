@@ -1,6 +1,7 @@
 package com.nhnacademy.order_server.scheduler;
 
 import com.nhnacademy.order_server.service.OrderService;
+import com.nhnacademy.order_server.service.impl.CompensationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 public class OrderCancelScheduler {
 
     private final OrderService orderService;
+    private final CompensationService compensationService;
 
     @Scheduled(cron = "0 0/10 * * * *")
     @SchedulerLock(name = "order.cancelExpiredOrders", lockAtMostFor = "PT9M", lockAtLeastFor = "PT30S")
@@ -20,6 +22,13 @@ public class OrderCancelScheduler {
         log.info("[Scheduler] payment-waiting order expiration cleanup started");
         orderService.cancelExpiredOrders();
         log.info("[Scheduler] payment-waiting order expiration cleanup completed");
+    }
+
+    // 한 번에 최대 50건이고 호출마다 연결 1초, 읽기 3초에서 끊기므로 200초 안에 끝난다.
+    @Scheduled(cron = "30 * * * * *")
+    @SchedulerLock(name = "order.retryCompensation", lockAtMostFor = "PT5M", lockAtLeastFor = "PT10S")
+    public void runCompensationRetry() {
+        compensationService.retryPending();
     }
 
     @Scheduled(cron = "0 0 3 * * *")

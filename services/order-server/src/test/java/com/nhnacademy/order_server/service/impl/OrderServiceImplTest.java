@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -32,6 +33,7 @@ import com.nhnacademy.order_server.dto.response.OrderCreateResponse;
 import com.nhnacademy.order_server.dto.response.OrderValidationInfoResponse;
 import com.nhnacademy.order_server.dto.response.external.BookInfoResponse;
 import com.nhnacademy.order_server.entity.Delivery;
+import com.nhnacademy.order_server.entity.CompensationTask;
 import com.nhnacademy.order_server.entity.Order;
 import com.nhnacademy.order_server.entity.OrderItem;
 import com.nhnacademy.order_server.entity.Wrapper;
@@ -47,6 +49,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +77,7 @@ class OrderServiceImplTest {
 
     @Mock private OrderCreateService orderCreateService;
     @Mock private OrderCancelService orderCancelService;
+    @Mock private CompensationService compensationService;
     @Mock private OrderRepository orderRepository;
     @Mock private WrapperRepository wrapperRepository;
     @Mock private DeliveryService deliveryService;
@@ -136,7 +140,7 @@ class OrderServiceImplTest {
                     .orderId(1L).orderName("자바의 정석 외 1권").totalAmount(30000).build();
 
             given(orderCreateService.createOrderInTransaction(
-                    eq(request), anyString(), any(OrderCalculationData.class), any(OrderCreateRequest.OrderCalculationResult.class)))
+                    eq(request), anyString(), any(OrderCalculationData.class), any(OrderCreateRequest.OrderCalculationResult.class), any()))
                     .willReturn(expectedResponse);
 
             OrderCreateResponse response = orderService.createOrder(request);
@@ -145,7 +149,7 @@ class OrderServiceImplTest {
             verify(bookClient).holdStockBatch(anyList(), anyString());
             InOrder commitThenCart = inOrder(orderCreateService);
             commitThenCart.verify(orderCreateService)
-                    .createOrderInTransaction(any(), anyString(), any(), any());
+                    .createOrderInTransaction(any(), anyString(), any(), any(), any());
             commitThenCart.verify(orderCreateService).clearCartAfterCommit(100L);
         }
 
@@ -156,59 +160,38 @@ class OrderServiceImplTest {
             given(bookClient.getBooksBulk(anyList())).willReturn(ResponseEntity.ok(List.of(mockBookInfo)));
             given(wrapperRepository.findAllById(any())).willReturn(List.of(mockWrapper));
 
-            willThrow(new RuntimeException("DB Error"))
-                    .given(orderCreateService).createOrderInTransaction(any(), anyString(), any(), any());
+            // 포인트 예약에 주문 번호 77을 쓴 뒤 실패한 상황
+            willAnswer(invocation -> {
+                invocation.<AtomicReference<Long>>getArgument(4).set(77L);
+                throw new RuntimeException("DB Error");
+            }).given(orderCreateService).createOrderInTransaction(any(), anyString(), any(), any(), any());
 
-            assertThatThrownBy(() -> orderService.createOrder(request))
-                    .isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> orderService.createOrder(request)).hasMessage("DB Error");
 
             verify(orderCreateService, never()).clearCartAfterCommit(anyLong());
-            verify(bookClient).releaseHeldStock(anyList(), anyString());
-            verify(memberClient).cancelPoint(argThat(req ->
-                    req.getMemberId().equals(100L) &&
-                            req.getAmount() == 1000 &&
-                            req.getOrderId() == 0L
-            ));
+            verify(compensationService).compensate(argThat(tasks -> tasks.size() == 2
+                    && tasks.get(0).getType() == CompensationTask.Type.POINT_CANCEL
+                    && tasks.get(0).getOrderId() == 77L
+                    && tasks.get(0).getMemberId() == 100L
+                    && tasks.get(0).getAmount() == 1000L
+                    && tasks.get(1).getType() == CompensationTask.Type.STOCK_RELEASE
+                    && tasks.get(1).bookIdList().equals(List.of(1L))));
         }
 
         @Test
-        @DisplayName("분기 커버: 보상 트랜잭션 중 예외 발생 시 무시하고 진행 (try-catch)")
-        void fail_CompensateTransaction_ExceptionIgnored() {
+        @DisplayName("포인트 예약을 시도하기 전에 실패하면 재고만 되돌린다")
+        void fail_BeforeReserve_ReleasesStockOnly() {
             given(memberGradeCacheService.getEarnRate(anyLong())).willReturn(0.05);
             given(bookClient.getBooksBulk(anyList())).willReturn(ResponseEntity.ok(List.of(mockBookInfo)));
             given(wrapperRepository.findAllById(any())).willReturn(List.of(mockWrapper));
+            willThrow(new RuntimeException("DB Error"))
+                    .given(orderCreateService).createOrderInTransaction(any(), anyString(), any(), any(), any());
 
-            willThrow(new RuntimeException("Main Logic Error"))
-                    .given(orderCreateService).createOrderInTransaction(any(), anyString(), any(), any());
+            assertThatThrownBy(() -> orderService.createOrder(request)).hasMessage("DB Error");
 
-            // 보상 트랜잭션 메서드들도 에러를 던지도록 설정 (catch 블록 테스트)
-            willThrow(new RuntimeException("Compensate Error"))
-                    .given(memberClient).cancelPoint(any(PointTransactionRequest.class));
-
-            assertThatThrownBy(() -> orderService.createOrder(request))
-                    .isInstanceOf(RuntimeException.class)
-                    .hasMessage("Main Logic Error"); // 메인 에러가 던져져야 함
-
-            verify(bookClient).releaseHeldStock(anyList(), anyString());
-        }
-
-        @Test
-        @DisplayName("재고 보상 timeout도 원본 실패를 덮어쓰지 않는다")
-        void fail_StockCompensationTimeout_PreservesOriginalFailure() {
-            given(memberGradeCacheService.getEarnRate(anyLong())).willReturn(0.05);
-            given(bookClient.getBooksBulk(anyList())).willReturn(ResponseEntity.ok(List.of(mockBookInfo)));
-            given(wrapperRepository.findAllById(any())).willReturn(List.of(mockWrapper));
-            willThrow(new RuntimeException("Main Logic Error"))
-                    .given(orderCreateService).createOrderInTransaction(any(), anyString(), any(), any());
-            willThrow(new RuntimeException("Read timed out"))
-                    .given(bookClient).releaseHeldStock(anyList(), anyString());
-
-            assertThatThrownBy(() -> orderService.createOrder(request))
-                    .isInstanceOf(RuntimeException.class)
-                    .hasMessage("Main Logic Error");
-
-            verify(memberClient).cancelPoint(any(PointTransactionRequest.class));
-            verify(bookClient).releaseHeldStock(anyList(), anyString());
+            verify(orderCreateService, never()).clearCartAfterCommit(anyLong());
+            verify(compensationService).compensate(argThat(tasks -> tasks.size() == 1
+                    && tasks.getFirst().getType() == CompensationTask.Type.STOCK_RELEASE));
         }
 
         @Test
@@ -234,7 +217,7 @@ class OrderServiceImplTest {
             given(bookClient.getBooksBulk(anyList())).willReturn(ResponseEntity.ok(List.of(mockBookInfo)));
             given(wrapperRepository.findAllById(any())).willReturn(List.of(mockWrapper));
             // 나머지 Mock 설정...
-            given(orderCreateService.createOrderInTransaction(any(), anyString(), any(), any()))
+            given(orderCreateService.createOrderInTransaction(any(), anyString(), any(), any(), any()))
                     .willReturn(OrderCreateResponse.builder().build());
 
             assertThatCode(() -> orderService.createOrder(request)).doesNotThrowAnyException();
@@ -254,7 +237,7 @@ class OrderServiceImplTest {
             given(bookClient.getBooksBulk(anyList())).willReturn(ResponseEntity.ok(List.of(mockBookInfo)));
             // WrapperRepo 호출 안됨 검증
 
-            given(orderCreateService.createOrderInTransaction(any(), anyString(), any(), any()))
+            given(orderCreateService.createOrderInTransaction(any(), anyString(), any(), any(), any()))
                     .willReturn(OrderCreateResponse.builder().build());
 
             orderService.createOrder(request);
