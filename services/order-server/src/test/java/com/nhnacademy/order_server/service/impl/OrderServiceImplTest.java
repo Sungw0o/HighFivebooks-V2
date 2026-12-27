@@ -168,6 +168,7 @@ class OrderServiceImplTest {
 
             assertThatThrownBy(() -> orderService.createOrder(request)).hasMessage("DB Error");
 
+            verify(orderCreateService, never()).clearCartAfterCommit(anyLong());
             verify(compensationService).compensate(argThat(tasks -> tasks.size() == 2
                     && tasks.get(0).getType() == CompensationTask.Type.POINT_CANCEL
                     && tasks.get(0).getOrderId() == 77L
