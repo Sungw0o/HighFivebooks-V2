@@ -315,6 +315,10 @@ public class PointServiceImpl implements PointService {
     public void cancelPoint(Long memberId, Long amount, Long orderId) {
         log.info("TCC Cancel 요청: memberId={}, orderId={}", memberId, orderId);
 
+        // 같은 취소가 동시에 와도 한 번만 환불되도록 상태를 읽기 전에 회원 행을 잠근다.
+        memberRepository.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new BusinessException(MEMBER_NOT_FOUND));
+
         PointHistory history = pointHistoryRepository.findByOrderIdAndPointEventType(orderId, PointEventType.USE_ORDER)
                 .orElseThrow(() -> {
                     log.warn("취소할 내역이 없습니다. orderId={}", orderId);

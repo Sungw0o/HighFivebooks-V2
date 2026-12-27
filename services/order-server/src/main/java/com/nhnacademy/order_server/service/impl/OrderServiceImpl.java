@@ -20,6 +20,7 @@ import com.nhnacademy.order_server.dto.response.OrderCreateResponse;
 import com.nhnacademy.order_server.dto.response.OrderResponse;
 import com.nhnacademy.order_server.dto.response.OrderValidationInfoResponse;
 import com.nhnacademy.order_server.dto.response.external.BookInfoResponse;
+import com.nhnacademy.order_server.entity.CompensationTask;
 import com.nhnacademy.order_server.entity.Order;
 import com.nhnacademy.order_server.entity.OrderItem;
 import com.nhnacademy.order_server.entity.Wrapper;
@@ -39,6 +40,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -64,6 +66,7 @@ public class OrderServiceImpl implements OrderService {
     private final RabbitTemplate rabbitTemplate;
     private final PasswordEncoder passwordEncoder;
     private final OrderCreateService orderCreateService;
+    private final CompensationService compensationService;
     private final OrderCancelService orderCancelService;
     private final OrderStatusMutationService orderStatusMutationService;
     private final MemberGradeCacheService memberGradeCacheService;
@@ -83,12 +86,13 @@ public class OrderServiceImpl implements OrderService {
                     () -> calculateDeliveryFee(orderData.totalProductAmount(), request.getReceiverAddress()));
             OrderCreateRequest.OrderCalculationResult result = calculateFinalAmounts(request, orderData, deliveryFee);
 
+            AtomicReference<Long> reservedOrderId = new AtomicReference<>();
             OrderCreateResponse response;
             try {
                 response = orderCreateMetrics.record("transaction_total",
-                        () -> orderCreateService.createOrderInTransaction(request, orderKey, orderData, result));
+                        () -> orderCreateService.createOrderInTransaction(request, orderKey, orderData, result, reservedOrderId));
             } catch (Exception e) {
-                compensateTransaction(request.getUserId(), request.getUsedPoint(), orderData, orderKey);
+                compensateTransaction(request, orderData, orderKey, reservedOrderId.get());
                 throw e;
             }
             orderCreateService.clearCartAfterCommit(request.getUserId());
@@ -348,30 +352,18 @@ public class OrderServiceImpl implements OrderService {
     }
 
     // [Compensate] 주문 생성 중 에러 발생 시 보상 트랜잭션
-    private void compensateTransaction(Long uid, Integer point, OrderCalculationData data, String key) {
-        // 포인트 TCC Cancel
-        if (uid != null && point != null && point > 0) {
-            try {
-                memberClient.cancelPoint(PointTransactionRequest.builder()
-                        .memberId(uid)
-                        .amount(Long.valueOf(point))
-                        .orderId(0L) // 주의: 실제로는 생성 시도했던 ID가 필요할 수 있음
-                        .build());
-            } catch (Exception e) {
-                log.error("보상 트랜잭션(포인트 취소) 실패", e);
-            }
+    private void compensateTransaction(OrderCreateRequest request, OrderCalculationData data, String key,
+                                       Long reservedOrderId) {
+        LocalDateTime now = LocalDateTime.now();
+        List<CompensationTask> tasks = new ArrayList<>();
+        // 예약을 시도하지 않았으면 되돌릴 포인트가 없다.
+        if (reservedOrderId != null) {
+            tasks.add(CompensationTask.pointCancel(key, reservedOrderId, request.getUserId(),
+                    Long.valueOf(request.getUsedPoint()), now));
         }
-        // 재고 해제
-        if (data != null) {
-            try {
-                bookClient.releaseHeldStock(data.tempOrderItems()
-                        .stream().
-                        map(OrderItem::getBookId)
-                        .toList(), key);
-            } catch (Exception e) {
-                log.error("보상 트랜잭션 실패 - 재고 해제 (key={})", key, e);
-            }
-        }
+        tasks.add(CompensationTask.stockRelease(key,
+                data.tempOrderItems().stream().map(OrderItem::getBookId).toList(), now));
+        compensationService.compensate(tasks);
     }
 
     private Map<Long, BookInfoResponse> getBookInfoMap(List<OrderCreateRequest.OrderItemRequest> items) {
