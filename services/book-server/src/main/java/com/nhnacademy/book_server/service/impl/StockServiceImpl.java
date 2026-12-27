@@ -147,6 +147,9 @@ public class StockServiceImpl implements StockService {
     @Override
     @Transactional
     public void confirmStockDeduction(String orderKey, List<Long> bookIds) {
+        // 선점과 같은 순서로 먼저 잠가 교착과 재고 갱신 유실을 막는다.
+        bookRepository.findAllByIdForUpdate(bookIds);
+
         // 멱등성 검사 (이미 처리된 주문인지)
         String idempotencyKey = "CONFIRM-" + orderKey; // Confirm용 키 생성
         if (idempotencyRepository.existsByIdempotencyKey(idempotencyKey)) {
@@ -185,12 +188,15 @@ public class StockServiceImpl implements StockService {
     @Transactional
     public void restoreStock(List<StockRequest> requests, String idempotencyKey) {
         // 주문 취소/반품 시 재고 복구
+        if (requests == null || requests.isEmpty()) return;
+
+        // 선점과 같은 순서로 먼저 잠가 교착과 재고 갱신 유실을 막는다.
+        bookRepository.findAllByIdForUpdate(requests.stream().map(StockRequest::getBookId).toList());
+
         if (idempotencyRepository.existsByIdempotencyKey(idempotencyKey)) {
             log.warn("[멱등 처리] 이미 재고 복구 처리됨 Key={}", idempotencyKey);
             return;
         }
-
-        if (requests == null || requests.isEmpty()) return;
 
         for (StockRequest request : requests) {
             Book book = getBookOrThrow(request.getBookId());

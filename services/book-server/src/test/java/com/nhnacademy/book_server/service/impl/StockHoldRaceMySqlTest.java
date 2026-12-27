@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.nhnacademy.book_server.dto.request.StockRequest;
 import com.nhnacademy.book_server.entity.Book;
 import com.nhnacademy.book_server.exception.BusinessException;
+import com.nhnacademy.book_server.exception.ErrorCode;
 import com.nhnacademy.book_server.repository.BookRepository;
 import com.nhnacademy.book_server.repository.StockHeldRepository;
 import com.nhnacademy.book_server.service.StockService;
@@ -16,6 +17,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -25,13 +27,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 실제 MySQL에서 같은 책을 동시에 선점한다. STOCK_RACE_MYSQL_URL이 있을 때만 돈다. */
+/**
+ * 실제 MySQL에서 같은 책을 동시에 선점한다. STOCK_RACE_MYSQL_URL이 있을 때만 돈다.
+ * 테이블을 지우고 다시 만들므로 DB 이름이 race인 버리는 DB에서만 실행된다.
+ * 계정은 STOCK_RACE_MYSQL_USERNAME, STOCK_RACE_MYSQL_PASSWORD로 받는다.
+ */
 @DataJpaTest(properties = "spring.jpa.show-sql=false")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import(StockServiceImpl.class)
@@ -49,9 +56,13 @@ class StockHoldRaceMySqlTest {
 
     @DynamicPropertySource
     static void mysql(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("STOCK_RACE_MYSQL_URL"));
-        registry.add("spring.datasource.username", () -> "root");
-        registry.add("spring.datasource.password", () -> "race");
+        String url = System.getenv("STOCK_RACE_MYSQL_URL");
+        if (!url.matches("jdbc:mysql://[^/]+/race(\\?.*)?")) {
+            throw new IllegalStateException("create-drop으로 테이블을 지우므로 DB 이름은 race여야 합니다.");
+        }
+        registry.add("spring.datasource.url", () -> url);
+        registry.add("spring.datasource.username", () -> System.getenv("STOCK_RACE_MYSQL_USERNAME"));
+        registry.add("spring.datasource.password", () -> System.getenv("STOCK_RACE_MYSQL_PASSWORD"));
         registry.add("spring.datasource.driverClassName", () -> "com.mysql.cj.jdbc.Driver");
         registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.MySQLDialect");
         registry.add("spring.datasource.dbcp2.max-total",
@@ -102,7 +113,7 @@ class StockHoldRaceMySqlTest {
         System.out.printf("RACE isolation=%s requests=%d stock=%d overRounds=%d/%d held=%s stockAfterConfirm=%s%n",
                 jdbc.queryForObject("select @@transaction_isolation", String.class),
                 requests, STOCK, over, ROUNDS, heldPerRound, stockAfterConfirm);
-        assertThat(heldPerRound).allMatch(h -> h <= STOCK);
+        assertThat(heldPerRound).allMatch(h -> h == STOCK);
     }
 
     @Test
@@ -113,8 +124,8 @@ class StockHoldRaceMySqlTest {
             runConcurrently(50, i -> {
                 try {
                     stockService.holdStock(book.getId(), 1, UUID.randomUUID() + "-" + book.getId());
-                } catch (BusinessException outOfStock) {
-                    // 재고 부족은 정상 응답
+                } catch (BusinessException e) {
+                    rethrowUnlessOutOfStock(e);
                 }
             });
             held.add(held(book));
@@ -134,13 +145,45 @@ class StockHoldRaceMySqlTest {
                 if (i % 2 == 1) Collections.reverse(items);
                 try {
                     stockService.holdStockBatch(items, UUID.randomUUID().toString());
-                } catch (BusinessException outOfStock) {
-                    // 재고 부족은 정상 응답
+                } catch (BusinessException e) {
+                    rethrowUnlessOutOfStock(e);
                 }
             });
             assertThat(List.of(held(a), held(b))).containsExactly(STOCK, STOCK);
         }
         System.out.println("RACE reverse-order rounds=" + ROUNDS + " deadlock=0 held=10/10");
+    }
+
+    @Test
+    void 선점과_확정과_복구가_겹쳐도_교착과_갱신_유실이_없다() throws Exception {
+        AtomicInteger failed = new AtomicInteger();
+        List<Integer> stockErrors = new ArrayList<>();
+        for (int round = 0; round < ROUNDS; round++) {
+            Book a = newBook(1_000);
+            Book b = newBook(1_000);
+            List<StockRequest> bThenA = List.of(new StockRequest(b.getId(), 1), new StockRequest(a.getId(), 1));
+            List<String> orders = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                orders.add(UUID.randomUUID().toString());
+                stockService.holdStockBatch(bThenA, orders.get(i));
+            }
+            runConcurrently(50, i -> {
+                try {
+                    if (i < 20) stockService.confirmStockDeduction(orders.get(i), List.of(b.getId(), a.getId()));
+                    else if (i < 30) stockService.restoreStock(bThenA, "restore-" + UUID.randomUUID());
+                    else stockService.holdStockBatch(bThenA, UUID.randomUUID().toString());
+                } catch (DataAccessException e) {
+                    failed.incrementAndGet();
+                }
+            });
+            // 20권 확정, 10권 복구
+            for (Book book : List.of(a, b)) {
+                stockErrors.add(bookRepository.findById(book.getId()).orElseThrow().getStock() - 990);
+            }
+        }
+        System.out.printf("RACE mixed requests=%d failed=%d stockErrors=%s%n", 50 * ROUNDS, failed.get(), stockErrors);
+        assertThat(failed.get()).isZero();
+        assertThat(stockErrors).allMatch(e -> e == 0);
     }
 
     /** 재고를 넉넉히 두어 고치기 전과 후가 같은 수의 선점을 저장하게 하고 시간을 잰다. */
@@ -190,9 +233,14 @@ class StockHoldRaceMySqlTest {
         try {
             stockService.holdStockBatch(List.of(new StockRequest(bookId, 1)), orderKey);
             return true;
-        } catch (BusinessException outOfStock) {
+        } catch (BusinessException e) {
+            rethrowUnlessOutOfStock(e);
             return false;
         }
+    }
+
+    private void rethrowUnlessOutOfStock(BusinessException e) {
+        if (e.getErrorCode() != ErrorCode.OUT_OF_STOCK) throw e;
     }
 
     private int held(Book book) {
