@@ -41,13 +41,22 @@ public class OrderCancelService {
             throw new OrderException(OrderErrorCode.CANNOT_CANCEL_ORDER);
         }
 
-        cancelPointReservation(data);
-        cancelCouponUsage(data);
+        if (!orderStatusMutationService.beginCancel(orderId, data.deliveryStatus())) {
+            return;
+        }
 
-        if (data.deliveryStatus() == DeliveryStatus.PREPARING) {
-            processPreparingOrderCancellation(data);
-        } else {
-            processPaymentWaitingOrderCancellation(data);
+        try {
+            cancelPointReservation(data);
+            cancelCouponUsage(data);
+
+            if (data.deliveryStatus() == DeliveryStatus.PREPARING) {
+                processPreparingOrderCancellation(data);
+            } else {
+                processPaymentWaitingOrderCancellation(data);
+            }
+        } catch (RuntimeException e) {
+            orderStatusMutationService.cancelFailed(orderId);
+            throw e;
         }
 
         orderStatusMutationService.markCanceled(data.orderId());

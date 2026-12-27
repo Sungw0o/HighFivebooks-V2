@@ -3,6 +3,7 @@ package com.nhnacademy.order_server.repository;
 import com.nhnacademy.order_server.dto.response.OrderAggregationDto;
 import com.nhnacademy.order_server.entity.Order;
 import com.nhnacademy.order_server.entity.enums.DeliveryStatus;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -10,6 +11,8 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,6 +21,26 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     boolean existsByIdAndUserId(Long id, Long userId);
 
     boolean existsByIdAndDeliveryStatusIn(Long id, Collection<DeliveryStatus> deliveryStatuses);
+
+    /** 상태를 바꾸기 전에 주문 행을 잠가, 동시에 시작한 취소와 서로 덮어쓰지 않게 한다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM Order o WHERE o.id = :orderId")
+    Optional<Order> findByIdForUpdate(@Param("orderId") Long orderId);
+
+    /** 상태가 그대로일 때만 취소 처리 중으로 표시한다. 0이면 그사이 상태가 바뀐 것이다. */
+    @Modifying
+    @Query("UPDATE Order o SET o.pendingOperations = 'CANCEL' WHERE o.id = :orderId AND o.deliveryStatus = :status")
+    int markCancelInProgress(@Param("orderId") Long orderId, @Param("status") DeliveryStatus status);
+
+    @Modifying
+    @Query("UPDATE Order o SET o.pendingOperations = NULL WHERE o.id = :orderId " +
+            "AND o.deliveryStatus = com.nhnacademy.order_server.entity.enums.DeliveryStatus.PAYMENT_WAITING")
+    void clearUnpaidCancelInProgress(@Param("orderId") Long orderId);
+
+    @Modifying
+    @Query("UPDATE Order o SET o.pendingOperations = NULL, " +
+            "o.deliveryStatus = com.nhnacademy.order_server.entity.enums.DeliveryStatus.CANCELED WHERE o.id = :orderId")
+    int markCanceled(@Param("orderId") Long orderId);
 
     // 1. [조회] 회원 주문 목록 (N+1 방지)
     @Query(value = "SELECT o FROM Order o JOIN FETCH o.delivery LEFT JOIN FETCH o.orderReturn " +

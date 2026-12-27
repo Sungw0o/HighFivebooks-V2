@@ -57,8 +57,15 @@ public class AdminOrderServiceImpl implements AdminOrderService {
 
     @Override
     public void updateOrderStatus(Long orderId, OrderStatusUpdateRequest request) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new OrderException(OrderErrorCode.ORDER_NOT_FOUND));
+
+        if (order.isCancelInProgress()) {
+            throw new OrderException(OrderErrorCode.CANCEL_IN_PROGRESS);
+        }
+        if (order.getDeliveryStatus() == DeliveryStatus.CANCELED) {
+            throw new OrderException(OrderErrorCode.CANNOT_CHANGE_FINISHED_ORDER);
+        }
 
         DeliveryStatus newStatus = parseStatus(request.getStatus());
 

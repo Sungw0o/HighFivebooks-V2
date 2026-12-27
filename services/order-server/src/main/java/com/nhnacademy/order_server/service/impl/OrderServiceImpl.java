@@ -245,9 +245,13 @@ public class OrderServiceImpl implements OrderService {
                 .forEach(o -> {
                     try {
                         OrderCancellationData data = OrderCancellationData.from(o);
+                        if (!orderStatusMutationService.beginCancel(data.orderId(), DeliveryStatus.PAYMENT_WAITING)) {
+                            return;
+                        }
                         processPaymentWaitingOrderCancellation(data);
                         orderStatusMutationService.markCanceled(data.orderId());
                     } catch (Exception e) {
+                        orderStatusMutationService.cancelFailed(o.getId());
                         log.error("결제대기 주문 자동 취소 실패 - orderId={}", o.getId(), e);
                     }
                 });
