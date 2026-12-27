@@ -2,10 +2,12 @@ package com.nhnacademy.book_server.repository;
 
 import com.nhnacademy.book_server.entity.Book;
 import com.nhnacademy.book_server.entity.BookCategory;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -32,6 +34,11 @@ public interface BookRepository extends JpaRepository<Book, Long> {
 
     @EntityGraph(attributePaths = {"bookAuthors", "bookAuthors.author"})
     Optional<Book> findById(Long id);
+
+    // 여러 권을 잠글 때 교착이 생기지 않게 항상 책 ID 순서로 잠근다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Book b WHERE b.id IN :ids ORDER BY b.id")
+    List<Book> findAllByIdForUpdate(@Param("ids") List<Long> ids);
 
     List<Book> findTop5ByPublishedDateBetweenOrderByIdAsc(String start,String end);
 

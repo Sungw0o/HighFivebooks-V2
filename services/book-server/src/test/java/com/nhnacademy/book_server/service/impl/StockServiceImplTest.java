@@ -52,6 +52,8 @@ class StockServiceImplTest {
         // [수정] new StockHeld() -> StockHeld.builder().build() 또는 mock() 사용
         StockHeld emptyHeld = StockHeld.builder().build();
 
+        given(bookRepository.findAllByIdForUpdate(List.of(1L)))
+                .willReturn(List.of(Book.builder().id(1L).stock(10).build()));
         given(stockHeldRepository.findByIdempotencyKey(key))
                 .willReturn(Optional.of(emptyHeld));
 
@@ -59,7 +61,7 @@ class StockServiceImplTest {
         stockService.holdStock(1L, 5, key);
 
         // Then
-        verify(bookRepository, never()).findById(any());
+        verify(stockHeldRepository, never()).sumHeldQuantityByBookId(any());
         verify(stockHeldRepository, never()).save(any());
     }
 
@@ -76,7 +78,7 @@ class StockServiceImplTest {
         book.setStock(10); // 전체 재고 10
 
         given(stockHeldRepository.findByIdempotencyKey(key)).willReturn(Optional.empty());
-        given(bookRepository.findById(bookId)).willReturn(Optional.of(book));
+        given(bookRepository.findAllByIdForUpdate(List.of(bookId))).willReturn(List.of(book));
         
         // 현재 선점된 수량: 3 (남은 재고: 10 - 3 = 7 >= 2 성공)
         given(stockHeldRepository.sumHeldQuantityByBookId(bookId)).willReturn(3);
@@ -100,7 +102,7 @@ class StockServiceImplTest {
         book.setStock(10); 
 
         given(stockHeldRepository.findByIdempotencyKey(key)).willReturn(Optional.empty());
-        given(bookRepository.findById(bookId)).willReturn(Optional.of(book));
+        given(bookRepository.findAllByIdForUpdate(List.of(bookId))).willReturn(List.of(book));
         
         // 이미 8개가 선점됨 -> 가용: 2 < 요청: 5
         given(stockHeldRepository.sumHeldQuantityByBookId(bookId)).willReturn(8);
@@ -125,7 +127,7 @@ class StockServiceImplTest {
         Book book1 = Book.builder().id(1L).stock(10).build();
         Book book2 = Book.builder().id(2L).stock(5).build();
 
-        given(bookRepository.findAllById(anyList())).willReturn(List.of(book1, book2));
+        given(bookRepository.findAllByIdForUpdate(anyList())).willReturn(List.of(book1, book2));
         
         // 이미 선점된 수량 Mocking (Object[] 형태: [bookId, sumQuantity])
         // book1은 1개 선점됨, book2는 선점 없음
@@ -144,7 +146,7 @@ class StockServiceImplTest {
     void holdStockBatch_Fail_BookNotFound() {
         // Given
         StockRequest req = new StockRequest(999L, 1);
-        given(bookRepository.findAllById(anyList())).willReturn(Collections.emptyList());
+        given(bookRepository.findAllByIdForUpdate(anyList())).willReturn(Collections.emptyList());
 
         List<StockRequest> requestList = List.of(req);
 
