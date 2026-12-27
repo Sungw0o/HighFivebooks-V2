@@ -64,7 +64,9 @@ public class OrderController implements OrderControllerDocs {
 
     @Override
     @GetMapping("/{orderId}")
-    public ResponseEntity<OrderResponse> getOrderDetail(@PathVariable Long orderId) {
+    public ResponseEntity<OrderResponse> getOrderDetail(@PathVariable Long orderId,
+                                                        @RequestHeader("X-USER-ID") Long userId) {
+        orderService.verifyOwner(orderId, userId);
         return ResponseEntity.ok(orderService.getOrderDetail(orderId));
     }
 
@@ -98,13 +100,15 @@ public class OrderController implements OrderControllerDocs {
 
     @Override
     @PostMapping("/{orderId}/cancel")
-    public ResponseEntity<Void> cancelOrder(@PathVariable Long orderId) {
+    public ResponseEntity<Void> cancelOrder(@PathVariable Long orderId, @RequestHeader("X-USER-ID") Long userId) {
+        orderService.verifyOwner(orderId, userId);
         orderService.cancelOrder(orderId);
         return ResponseEntity.ok().build();
     }
 
     @PostMapping("{orderId}/confirm")
-    public ResponseEntity<Void> confirmOrder(@PathVariable Long orderId) {
+    public ResponseEntity<Void> confirmOrder(@PathVariable Long orderId, @RequestHeader("X-USER-ID") Long userId) {
+        orderService.verifyOwner(orderId, userId);
         orderService.purchaseConfirm(orderId);
         return ResponseEntity.ok().build();
     }

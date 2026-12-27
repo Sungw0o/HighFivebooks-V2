@@ -64,14 +64,14 @@
 `OrderCreateRequest`: `{ userId?, orderPassword?(비회원), receiverName, receiverAddress, requestDeliveryDate?, couponId?, usedPoint?, orderItems: [{bookId, quantity, wrapperId?}] }`
 
 ### 주문 완료 `/order/complete`
-`OrderCreateResponse` + `PaymentConfirmResponse` + `GET /api/orders/{orderId}` → `OrderResponse`. 있음.
+`OrderCreateResponse` + `PaymentConfirmResponse` + `GET /api/orders/{orderId}` (X-USER-ID, 본인 주문만) → `OrderResponse`. 있음.
 
 ### 마이페이지 `/my`
 | 용도 | API | 상태 |
 |---|---|---|
 | 내 정보 | `GET /api/members/me` → `{name, email, birthDate, phone, status, gradeName}` | 있음 |
 | 주문 내역 | `GET /api/orders` → `CommonPageResponse<OrderResponse>` `{data[], totalElements, totalPages, pageNumber, pageSize, isLast}` | 있음 |
-| 주문 취소/확정/반품 | `POST /api/orders/{orderId}/cancel`, `POST /api/orders/{orderId}/confirm`, `GET .../returns/eligibility`, `POST .../returns` | 있음 |
+| 주문 취소/확정/반품 | `POST /api/orders/{orderId}/cancel`, `POST /api/orders/{orderId}/confirm`, `GET .../returns/eligibility`, `POST .../returns` (모두 X-USER-ID, 본인 주문만) | 있음 |
 | 찜한 책 | `GET /api/my-page/likes` (book) | 있음 |
 | 내 리뷰 | `GET /api/books/members/me/reviews` | 있음 |
 | 포인트 | `GET /api/points/balance`, `GET /api/points/history` | 있음 |

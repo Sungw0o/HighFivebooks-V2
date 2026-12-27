@@ -154,7 +154,7 @@ class OrderControllerTest {
         given(orderService.getOrderDetail(orderId)).willReturn(response);
 
 
-        mockMvc.perform(get("/api/orders/{orderId}", orderId))
+        mockMvc.perform(get("/api/orders/{orderId}", orderId).header("X-USER-ID", 100L))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(orderId))
                 .andDo(print());
@@ -260,7 +260,7 @@ class OrderControllerTest {
         Long orderId = 1L;
         doNothing().when(orderService).cancelOrder(orderId);
 
-        mockMvc.perform(post("/api/orders/{orderId}/cancel", orderId))
+        mockMvc.perform(post("/api/orders/{orderId}/cancel", orderId).header("X-USER-ID", 100L))
                 .andExpect(status().isOk())
                 .andDo(print());
     }
@@ -272,7 +272,7 @@ class OrderControllerTest {
         Long orderId = 1L;
         doNothing().when(orderService).purchaseConfirm(orderId);
 
-        mockMvc.perform(post("/api/orders/{orderId}/confirm", orderId))
+        mockMvc.perform(post("/api/orders/{orderId}/confirm", orderId).header("X-USER-ID", 100L))
                 .andExpect(status().isOk())
                 .andDo(print());
     }

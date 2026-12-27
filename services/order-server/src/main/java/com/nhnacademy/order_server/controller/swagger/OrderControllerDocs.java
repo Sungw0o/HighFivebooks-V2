@@ -57,12 +57,13 @@ public interface OrderControllerDocs {
             @Parameter(description = "회원 ID (Header)") Long userId,
             @Parameter(description = "페이징 정보") Pageable pageable);
 
-    @Operation(summary = "주문 상세 조회", description = "주문 ID로 상세 내역(주문 상품 포함)을 조회합니다.")
+    @Operation(summary = "주문 상세 조회", description = "본인 주문의 상세 내역(주문 상품 포함)을 조회합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "조회 성공"),
-            @ApiResponse(responseCode = "404", description = "주문을 찾을 수 없음")
+            @ApiResponse(responseCode = "404", description = "주문이 없거나 본인 주문이 아님")
     })
-    ResponseEntity<OrderResponse> getOrderDetail(@Parameter(description = "주문 ID") Long orderId);
+    ResponseEntity<OrderResponse> getOrderDetail(@Parameter(description = "주문 ID") Long orderId,
+                                                 @Parameter(description = "회원 ID (Header)") Long userId);
 
     @Operation(summary = "비회원 주문 조회 (로그인)", description = "주문 번호와 비밀번호로 비회원 주문을 조회합니다.")
     @ApiResponses(value = {
@@ -80,7 +81,9 @@ public interface OrderControllerDocs {
     @Operation(summary = "주문 취소", description = "결제 대기 또는 배송 준비 중인 주문을 취소합니다.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "204", description = "취소 성공"),
-            @ApiResponse(responseCode = "400", description = "취소 불가능한 상태")
+            @ApiResponse(responseCode = "400", description = "취소 불가능한 상태"),
+            @ApiResponse(responseCode = "404", description = "주문이 없거나 본인 주문이 아님")
     })
-    ResponseEntity<Void> cancelOrder(@Parameter(description = "주문 ID") Long orderId);
+    ResponseEntity<Void> cancelOrder(@Parameter(description = "주문 ID") Long orderId,
+                                     @Parameter(description = "회원 ID (Header)") Long userId);
 }
