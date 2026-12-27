@@ -10,7 +10,6 @@ import com.nhnacademy.order_server.dto.message.PaymentSuccessMessage;
 import com.nhnacademy.order_server.dto.request.CouponCalculationRequest;
 import com.nhnacademy.order_server.dto.request.MemberCouponUseRequest;
 import com.nhnacademy.order_server.dto.request.OrderCreateRequest;
-import com.nhnacademy.order_server.dto.request.PointEarnRequest;
 import com.nhnacademy.order_server.dto.request.PointTransactionRequest;
 import com.nhnacademy.order_server.dto.request.StockRequest;
 import com.nhnacademy.order_server.dto.response.CouponCalculationResponse;
@@ -45,7 +44,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -63,7 +61,6 @@ public class OrderServiceImpl implements OrderService {
     private final BookClient bookClient;
     private final CouponClient couponClient;
     private final MemberClient memberClient;
-    private final RabbitTemplate rabbitTemplate;
     private final PasswordEncoder passwordEncoder;
     private final OrderCreateService orderCreateService;
     private final CompensationService compensationService;
@@ -192,7 +189,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public void purchaseConfirm(Long orderId) {
         orderStatusMutationService.markPurchaseConfirmed(orderId)
-                .ifPresent(this::sendPointEarnMessage);
+                .ifPresent(compensationService::attempt);
     }
 
     // =====================================================================================
@@ -316,10 +313,6 @@ public class OrderServiceImpl implements OrderService {
         } catch (Exception e) {
             throw new OrderException(OrderErrorCode.COUPON_SERVICE_ERROR);
         }
-    }
-
-    private void sendPointEarnMessage(PointEarnRequest pointRequest) {
-        rabbitTemplate.convertAndSend("point-queue", pointRequest);
     }
 
     // [TCC Confirm] 결제 성공 후처리

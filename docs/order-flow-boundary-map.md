@@ -152,7 +152,8 @@ OrderCancelScheduler.runOrderAutoCancel
 OrderCancelScheduler.runDailyOrderStatusUpdate
   -> OrderServiceImpl.autoCompleteDelivery
   -> OrderServiceImpl.autoConfirmPurchase
-  -> RabbitMQ point-queue: 포인트 적립 메시지 발행
+  -> OrderStatusMutationService.markPurchaseConfirmed: 상태 변경과 적립 작업(compensation_task) 저장
+  -> CompensationService: 커밋 뒤 RabbitMQ point-queue로 발행, 실패하면 1분 주기 재시도 스케줄러가 다시 발행
 ```
 
 리팩토링 결과:

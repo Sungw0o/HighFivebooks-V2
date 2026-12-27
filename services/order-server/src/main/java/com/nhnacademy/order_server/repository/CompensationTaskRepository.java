@@ -9,4 +9,6 @@ public interface CompensationTaskRepository extends JpaRepository<CompensationTa
 
     List<CompensationTask> findTop50ByStatusAndNextAttemptAtLessThanEqualOrderById(
             CompensationTask.Status status, LocalDateTime now);
+
+    boolean existsByOrderKeyAndType(String orderKey, CompensationTask.Type type);
 }
