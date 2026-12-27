@@ -52,6 +52,7 @@ class AdminOrderServiceImplTest {
     @Mock private MemberClient memberClient;
     @Mock private CouponClient couponClient;
     @Mock private BookClient bookClient;
+    @Mock private OrderStatusMutationService orderStatusMutationService;
 
     private Order order;
     private Delivery delivery;

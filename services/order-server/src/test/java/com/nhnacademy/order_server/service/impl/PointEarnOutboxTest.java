@@ -9,10 +9,12 @@ import com.nhnacademy.order_server.adapter.BookClient;
 import com.nhnacademy.order_server.adapter.CartClient;
 import com.nhnacademy.order_server.adapter.CouponClient;
 import com.nhnacademy.order_server.adapter.MemberClient;
+import com.nhnacademy.order_server.dto.request.OrderStatusUpdateRequest;
 import com.nhnacademy.order_server.dto.request.PointEarnRequest;
 import com.nhnacademy.order_server.entity.Order;
 import com.nhnacademy.order_server.entity.enums.DeliveryStatus;
 import com.nhnacademy.order_server.repository.OrderRepository;
+import com.nhnacademy.order_server.service.AdminOrderService;
 import com.nhnacademy.order_server.service.OrderService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -33,6 +35,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** 구매 확정이 커밋된 뒤 발행이 실패하거나 서버가 죽어도 적립 메시지가 남는지 실제 트랜잭션(H2)으로 확인한다. */
 @SpringBootTest
@@ -51,6 +54,7 @@ class PointEarnOutboxTest {
     @MockitoBean private RabbitTemplate rabbitTemplate;
 
     @Autowired private OrderService orderService;
+    @Autowired private AdminOrderService adminOrderService;
     @Autowired private OrderStatusMutationService orderStatusMutationService;
     @Autowired private CompensationService compensationService;
     @Autowired private OrderRepository orderRepository;
@@ -150,6 +154,50 @@ class PointEarnOutboxTest {
         broker = Broker.UP;
         retryLater();
         assertThat(delivered).isEmpty();
+    }
+
+    @Test
+    @DisplayName("관리자가 구매 확정해도 스케줄러가 적립 메시지를 한 번 보낸다")
+    void sendsWhenAdminConfirms() {
+        Long orderId = newOrder();
+
+        adminConfirm(orderId);
+
+        assertThat(status(orderId)).isEqualTo(DeliveryStatus.PURCHASE_CONFIRMED);
+        retryLater();
+        retryLater();
+        assertEarnedOnce(orderId);
+    }
+
+    @Test
+    @DisplayName("반품 거절 뒤 관리자가 다시 구매 확정해도 적립 메시지는 한 번만 보낸다")
+    void sendsOnceWhenAdminConfirmsAgain() {
+        Long orderId = newOrder();
+        orderService.purchaseConfirm(orderId);
+        jdbc.update("update orders set dlv_stat = 'DELIVERY_COMPLETED' where order_id = ?", orderId);
+
+        adminConfirm(orderId);
+
+        assertThat(status(orderId)).isEqualTo(DeliveryStatus.PURCHASE_CONFIRMED);
+        retryLater();
+        assertEarnedOnce(orderId);
+    }
+
+    @Test
+    @DisplayName("발행 전에 취소된 주문에는 적립 메시지를 보내지 않는다")
+    void skipsCanceledOrder() {
+        Long orderId = newOrder();
+        adminConfirm(orderId);
+        orderStatusMutationService.markCanceled(orderId);
+
+        retryLater();
+        assertThat(delivered).isEmpty();
+    }
+
+    private void adminConfirm(Long orderId) {
+        OrderStatusUpdateRequest request = new OrderStatusUpdateRequest();
+        ReflectionTestUtils.setField(request, "status", "PURCHASE_CONFIRMED");
+        adminOrderService.updateOrderStatus(orderId, request);
     }
 
     private Object publish(InvocationOnMock call) {

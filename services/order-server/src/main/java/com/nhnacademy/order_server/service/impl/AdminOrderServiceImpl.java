@@ -36,6 +36,7 @@ public class AdminOrderServiceImpl implements AdminOrderService {
     private final MemberClient memberClient;
     private final CouponClient couponClient;
     private final BookClient bookClient;
+    private final OrderStatusMutationService orderStatusMutationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -229,9 +230,7 @@ public class AdminOrderServiceImpl implements AdminOrderService {
             throw new OrderException(OrderErrorCode.INVALID_REQUEST);
         }
 
-        if (order.getDelivery() != null &&
-                order.getDelivery().getActualCompletionDate() == null) {
-            order.getDelivery().completeDelivery();
-        }
+        // 적립 작업을 같은 트랜잭션에 저장한다. 커밋 전에 발행하지 않도록 보내는 일은 재시도 스케줄러(1분 주기)에 맡긴다.
+        orderStatusMutationService.markPurchaseConfirmed(order.getId());
     }
 }

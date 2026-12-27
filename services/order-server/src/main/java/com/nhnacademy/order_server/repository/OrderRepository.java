@@ -4,6 +4,7 @@ import com.nhnacademy.order_server.dto.response.OrderAggregationDto;
 import com.nhnacademy.order_server.entity.Order;
 import com.nhnacademy.order_server.entity.enums.DeliveryStatus;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -14,7 +15,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
-    boolean existsByIdAndDeliveryStatus(Long id, DeliveryStatus deliveryStatus);
+    boolean existsByIdAndDeliveryStatusIn(Long id, Collection<DeliveryStatus> deliveryStatuses);
 
     // 1. [조회] 회원 주문 목록 (N+1 방지)
     @Query(value = "SELECT o FROM Order o JOIN FETCH o.delivery LEFT JOIN FETCH o.orderReturn " +
