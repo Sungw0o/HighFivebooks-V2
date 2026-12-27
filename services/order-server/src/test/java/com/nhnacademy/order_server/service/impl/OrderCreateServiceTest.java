@@ -66,7 +66,7 @@ class OrderCreateServiceTest {
         });
 
         // When
-        OrderCreateResponse response = orderCreateService.createOrderInTransaction(request, "key", orderData, result);
+        OrderCreateResponse response = orderCreateService.createOrderInTransaction(request, "key", orderData, result, new java.util.concurrent.atomic.AtomicReference<>());
 
         // Then
         assertThat(response.getOrderId()).isEqualTo(1L);

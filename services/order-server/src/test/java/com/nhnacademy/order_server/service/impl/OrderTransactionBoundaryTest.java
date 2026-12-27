@@ -74,7 +74,8 @@ class OrderTransactionBoundaryTest {
                 com.nhnacademy.order_server.dto.request.OrderCreateRequest.class,
                 String.class,
                 com.nhnacademy.order_server.dto.OrderCalculationData.class,
-                com.nhnacademy.order_server.dto.request.OrderCreateRequest.OrderCalculationResult.class
+                com.nhnacademy.order_server.dto.request.OrderCreateRequest.OrderCalculationResult.class,
+                java.util.concurrent.atomic.AtomicReference.class
         );
 
         assertThat(createOrderInTransaction.isAnnotationPresent(Transactional.class)).isTrue();

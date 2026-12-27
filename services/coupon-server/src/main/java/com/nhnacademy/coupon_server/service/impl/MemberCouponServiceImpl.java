@@ -202,7 +202,7 @@ public class MemberCouponServiceImpl implements MemberCouponService {
     public void cancelCouponUsage(Long userId, MemberCouponCancelRequestDto requestDto) {
         MemberCoupon memberCoupon = findAndValidateOwner(requestDto.getCouponId(), userId);
 
-        memberCoupon.cancel();
+        memberCoupon.cancel(requestDto.getOrderId());
     }
 
     private  Coupon getCouponOrThrow(Long couponId) {

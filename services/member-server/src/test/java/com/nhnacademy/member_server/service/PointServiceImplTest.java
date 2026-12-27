@@ -552,6 +552,8 @@ class PointServiceImplTest {
     @DisplayName("TCC 취소: 이미 취소된 상태면 무시")
     void tcc_Cancel_AlreadyCanceled() {
         // given
+        Member member = createMember(1L, 500L);
+        given(memberRepository.findByIdForUpdate(1L)).willReturn(Optional.of(member));
         PointHistory history = PointHistory.builder()
                 .status(PointStatus.CANCELED) // 이미 취소됨
                 .build();
@@ -563,7 +565,8 @@ class PointServiceImplTest {
 
         // then
         // createTransaction(환불) 호출되지 않음
-        then(memberRepository).shouldHaveNoInteractions();
+        assertThat(member.getCurrentPoint()).isEqualTo(500L);
+        then(pointHistoryRepository).should(never()).save(any());
     }
 
     @Test
