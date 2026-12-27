@@ -72,6 +72,7 @@ public class PointServiceImpl implements PointService {
                 if (request.getOrderId() == null || request.getAmount() == null) {
                     throw new BusinessException(INVALID_INPUT_VALUE);
                 }
+                if (isAlreadyProcessed(request)) return member.getCurrentPoint();
                 BigDecimal rate = member.getGrade().getPointRate();
                 pointToEarn = BigDecimal.valueOf(request.getAmount()).multiply(rate).longValue();
                 orderIdToSave = request.getOrderId();
@@ -79,11 +80,7 @@ public class PointServiceImpl implements PointService {
             case EARN_REFUND -> {
                 if (request.getOrderId() == null) throw new BusinessException(INVALID_INPUT_VALUE);
 
-                if (pointHistoryRepository.existsByOrderIdAndPointEventType(
-                        request.getOrderId(), PointEventType.EARN_REFUND)) {
-                    log.warn("이미 처리된 환불 적립 요청입니다.: orderId={}", request.getOrderId());
-                    return member.getCurrentPoint();
-                }
+                if (isAlreadyProcessed(request)) return member.getCurrentPoint();
                 pointToEarn = request.getAmount();
                 orderIdToSave = request.getOrderId();
             }
@@ -140,8 +137,12 @@ public class PointServiceImpl implements PointService {
 
     // [내부 로직 3] 환불/취소 처리
     private Long processRefund(PointTransactionCreateRequest request) {
+        if (request.getOrderId() == null) throw new BusinessException(INVALID_INPUT_VALUE);
+
         Member member = memberRepository.findByIdForUpdate(request.getMemberId())
                 .orElseThrow(() -> new BusinessException(MEMBER_NOT_FOUND));
+
+        if (isAlreadyProcessed(request)) return member.getCurrentPoint();
 
         long amount = request.getAmount();
         long newBalance = member.getCurrentPoint() + amount;
@@ -165,13 +166,13 @@ public class PointServiceImpl implements PointService {
     }
 
     private Long processEarnCancel(PointTransactionCreateRequest request) {
-        // 1. 해당 주문으로 '상품 구매 적립(EARN_ORDER)'된 내역이 있는지 조회
-        PointHistory originalEarn = pointHistoryRepository.findByOrderIdAndPointEventType(
-                        request.getOrderId(), PointEventType.EARN_ORDER).orElse(null);
-
-        // 2. 적립 내역이 없으면(적립 안 된 주문이면) 회수할 것도 없으니 현재 잔액 리턴하고 종료
+        // 1. MySQL REPEATABLE READ에서는 첫 조회 시점의 스냅샷을 계속 읽으므로, 다른 조회보다 먼저 회원 행을 잠근다.
         Member member = memberRepository.findByIdForUpdate(request.getMemberId())
                 .orElseThrow(() -> new BusinessException(MEMBER_NOT_FOUND));
+
+        // 2. '상품 구매 적립(EARN_ORDER)' 내역이 없으면 회수할 것도 없으니 현재 잔액 리턴하고 종료
+        PointHistory originalEarn = pointHistoryRepository.findByOrderIdAndPointEventType(
+                        request.getOrderId(), PointEventType.EARN_ORDER).orElse(null);
 
         if (originalEarn == null) {
             log.info("회수할 적립 내역이 존재하지 않습니다. orderId={}", request.getOrderId());
@@ -179,12 +180,7 @@ public class PointServiceImpl implements PointService {
         }
 
         // 이미 회수된 적이 있는지 체크 (중복 회수 방지)
-        boolean alreadyDeducted = pointHistoryRepository.existsByOrderIdAndPointEventType(
-                request.getOrderId(), PointEventType.EARN_CANCEL_RETURN);
-        if (alreadyDeducted) {
-            log.warn("이미 적립 회수된 주문입니다. orderId={}", request.getOrderId());
-            return member.getCurrentPoint();
-        }
+        if (isAlreadyProcessed(request)) return member.getCurrentPoint();
 
         // 3. 실제 적립되었던 금액만큼 차감 (request.getAmount() 무시)
         long amountToDeduct = originalEarn.getAmount();
@@ -374,6 +370,17 @@ public class PointServiceImpl implements PointService {
                 .build());
 
         return newPointBalance;
+    }
+
+    // 회원 행을 잠근 뒤에 호출해야 동시에 온 같은 요청도 걸러진다.
+    private boolean isAlreadyProcessed(PointTransactionCreateRequest request) {
+        boolean processed = pointHistoryRepository.existsByOrderIdAndPointEventType(
+                request.getOrderId(), request.getPointEventType());
+        if (processed) {
+            log.warn("이미 처리된 포인트 요청입니다. type={}, orderId={}",
+                    request.getPointEventType(), request.getOrderId());
+        }
+        return processed;
     }
 
     private String formatDescription(PointEventType type, Long orderId) {
