@@ -17,8 +17,8 @@ jobs:
 
     services:
       mysql:
-        # image가 빈 문자열이면 컨테이너를 띄우지 않는다. MySQL은 book-server만 쓴다.
-        image: ${{ matrix.service == 'book-server' && 'mysql:8.4' || '' }}
+        # image가 빈 문자열이면 컨테이너를 띄우지 않는다. MySQL은 book-server와 member-server만 쓴다.
+        image: ${{ (matrix.service == 'book-server' || matrix.service == 'member-server') && 'mysql:8.4' || '' }}
         env:
           MYSQL_RANDOM_ROOT_PASSWORD: "yes"
           MYSQL_DATABASE: race
@@ -32,12 +32,15 @@ jobs:
           --health-timeout 5s
           --health-retries 20
 
-    # StockHoldRaceMySqlTest가 읽는 값. 테이블을 지우는 테스트라 DB 이름은 race여야 한다.
+    # STOCK은 StockHoldRaceMySqlTest, POINT는 PointIdempotencyTest가 읽는 값. 테이블을 지우는 테스트라 DB 이름은 race여야 한다.
     # 실행이 끝나면 사라지는 테스트 DB 계정이며 secret이 아니다.
     env:
       STOCK_RACE_MYSQL_URL: jdbc:mysql://127.0.0.1:3306/race
       STOCK_RACE_MYSQL_USERNAME: race
       STOCK_RACE_MYSQL_PASSWORD: race
+      POINT_RACE_MYSQL_URL: jdbc:mysql://127.0.0.1:3306/race
+      POINT_RACE_MYSQL_USERNAME: race
+      POINT_RACE_MYSQL_PASSWORD: race
 
     defaults:
       run:
