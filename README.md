@@ -158,13 +158,26 @@ sequenceDiagram
 
 ## 🚀 CI/CD Pipeline
 
+### 현재: PR마다 서비스별 테스트
+
+[test.yml](.github/workflows/test.yml)이 모든 PR에서 백엔드 서비스 5개의 테스트를 병렬로 실행합니다. 배포는 하지 않습니다.
+
+| MySQL 8.4 동시성 테스트 | 확인하는 것 |
+| --- | --- |
+| [StockHoldRaceMySqlTest](services/book-server/src/test/java/com/nhnacademy/book_server/service/impl/StockHoldRaceMySqlTest.java) | 재고 10권에 최대 50건을 동시에 주문해도 10권까지만 선점 |
+| [PointIdempotencyTest](services/member-server/src/test/java/com/nhnacademy/member_server/service/PointIdempotencyTest.java) | 같은 포인트 요청 20개가 동시에 와도 한 번만 반영 |
+
+두 테스트가 통과한 [GitHub 실행 기록](https://github.com/Sungw0o/HighFivebooks-V2/actions/runs/52807520459)입니다. 실제 RabbitMQ가 필요한 테스트 3개는 CI에서 건너뜁니다.
+
+### 팀 프로젝트 당시 파이프라인
+
 ![HighFiveBooks GitHub Actions CI/CD 파이프라인](docs/assets/highfivebooks-cicd-legacy.png)
 
 - Push와 Pull Request를 기준으로 자동 검증을 시작합니다.
 - CodeRabbit 리뷰와 SonarQube 정적 분석 결과를 확인한 뒤 배포합니다.
 - 배포 후 서비스 health check를 수행하고, 실패하면 수정 후 파이프라인을 다시 실행합니다.
 
-팀 프로젝트 기간에 구성한 파이프라인입니다. 각 서비스의 `maven.yml`이 PR에서는 `ci-check`, push에서는 `cd-deploy`로 팀 저장소의 공용 워크플로우를 호출합니다([order-server maven.yml#L10-L45](services/order-server/.github/workflows/maven.yml#L10-L45)). 단계별 정의 위치는 다음과 같습니다.
+팀 프로젝트 기간에 구성한 파이프라인이며, 이 저장소에서는 실행되지 않습니다. 각 서비스의 `maven.yml`이 PR에서는 `ci-check`, push에서는 `cd-deploy`로 팀 저장소의 공용 워크플로우를 호출했습니다([order-server maven.yml#L10-L45](services/order-server/.github/workflows/maven.yml#L10-L45)). 단계별 정의 위치는 다음과 같습니다.
 
 | 단계 | 정의 위치 |
 | --- | --- |
